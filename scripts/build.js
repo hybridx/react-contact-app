@@ -26,12 +26,29 @@ const outdir = path.join(root, 'build');
 
 // CRA derives PUBLIC_URL from `homepage`: the pathname of the homepage
 // URL without a trailing slash, or '' when the app is served from root.
+// CRA also accepts a root-relative homepage ("/repo") and "." for a
+// relative deployment, so those forms are handled instead of crashing
+// in `new URL()`.
 function getPublicUrl() {
   const { homepage } = require(path.join(root, 'package.json'));
   if (!homepage) {
     return '';
   }
-  const pathname = new URL(homepage).pathname;
+  if (homepage.startsWith('/')) {
+    return homepage.length > 1 ? homepage.replace(/\/+$/, '') : '';
+  }
+  if (homepage === '.') {
+    return '.';
+  }
+  let pathname;
+  try {
+    pathname = new URL(homepage).pathname;
+  } catch (error) {
+    throw new Error(
+      `Invalid "homepage" value in package.json: ${JSON.stringify(homepage)}` +
+        ' (expected an absolute URL, a root-relative path, or ".")'
+    );
+  }
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') : '';
 }
 
@@ -79,6 +96,11 @@ async function main() {
 
   const result = await esbuild.build({
     entryPoints: [path.join(root, 'src/index.js')],
+    // Resolve paths (including the metafile output keys below) against
+    // the package root instead of process.cwd(), so the script also
+    // works when invoked as `node scripts/build.js` from another
+    // directory, not only through npm scripts.
+    absWorkingDir: root,
     bundle: true,
     minify: true,
     sourcemap: true,
@@ -97,10 +119,11 @@ async function main() {
     logLevel: 'info',
   });
 
-  // Metafile paths are relative to the working directory (the package
-  // root when run through npm scripts).
+  // Metafile paths are relative to the working directory; with
+  // absWorkingDir set to the package root above, resolving them against
+  // root is always correct regardless of how the script was invoked.
   const outputs = Object.keys(result.metafile.outputs).map((file) =>
-    path.resolve(process.cwd(), file)
+    path.resolve(root, file)
   );
   const jsPath = outputs.find(
     (file) => file.endsWith('.js') && !file.endsWith('.js.map')
@@ -159,6 +182,37 @@ async function main() {
     `    <script src="${toHref(jsPath)}" defer></script>\n  </body>`
   );
   fs.writeFileSync(path.join(outdir, 'index.html'), html);
+
+  // Validate the output before declaring success: the deploy workflow's
+  // only gate is that this script exits 0, so a build that emits a
+  // broken index.html (an unresolved placeholder, or a script/
+  // stylesheet/copy-asset reference that does not resolve to an emitted
+  // file) must fail here instead of deploying to GitHub Pages.
+  if (html.includes('%PUBLIC_URL%')) {
+    throw new Error('Generated index.html contains unresolved %PUBLIC_URL% placeholders');
+  }
+  const externalRef = /^(?:[a-z]+:)?\/\//i;
+  const assetPath = (ref) => {
+    let file = ref.split('#')[0].split('?')[0];
+    if (publicUrl && file.startsWith(`${publicUrl}/`)) {
+      file = file.slice(publicUrl.length + 1);
+    }
+    return path.join(outdir, file.replace(/^\.?\//, ''));
+  };
+  const refs = [];
+  for (const match of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
+    refs.push(match[1]);
+  }
+  for (const ref of refs) {
+    if (externalRef.test(ref) || ref.startsWith('data:')) {
+      continue;
+    }
+    if (!fs.existsSync(assetPath(ref))) {
+      throw new Error(
+        `Generated index.html references "${ref}", which was not emitted to the build output`
+      );
+    }
+  }
 
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(2);
   console.log(`Done in ${elapsed}s. Output written to ${path.relative(root, outdir)}/`);
