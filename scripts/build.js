@@ -10,7 +10,8 @@
 //     and media assets into build/static/media/
 //   - copies the contents of public/ into build/
 //   - generates build/index.html from public/index.html: it substitutes
-//     %PUBLIC_URL% and injects the hashed <script> and <stylesheet> tags
+//     %PUBLIC_URL% and injects the hashed <script> and
+//     <link rel="stylesheet"> tags
 //
 // The public path (where the app is deployed) is derived from the
 // `homepage` field in package.json, exactly like CRA derives PUBLIC_URL,
@@ -29,8 +30,7 @@ const outdir = path.join(root, 'build');
 // CRA also accepts a root-relative homepage ("/repo") and "." for a
 // relative deployment, so those forms are handled instead of crashing
 // in `new URL()`.
-function getPublicUrl() {
-  const { homepage } = require(path.join(root, 'package.json'));
+function getPublicUrl(homepage) {
   if (!homepage) {
     return '';
   }
@@ -52,7 +52,7 @@ function getPublicUrl() {
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') : '';
 }
 
-const publicUrl = getPublicUrl();
+const publicUrl = getPublicUrl(require(path.join(root, 'package.json')).homepage);
 
 // esbuild replaces these identifiers at build time. NODE_ENV selects
 // React's production build, PUBLIC_URL is read by src/serviceWorker.js,
@@ -125,9 +125,17 @@ async function main() {
   const outputs = Object.keys(result.metafile.outputs).map((file) =>
     path.resolve(root, file)
   );
-  const jsPath = outputs.find(
-    (file) => file.endsWith('.js') && !file.endsWith('.js.map')
-  );
+  // Select the entry bundle via the metafile's entryPoint field instead
+  // of an extension heuristic: assets imported through the file/url
+  // loader are also emitted as .js files under static/media/ and could
+  // otherwise be mistaken for the bundle depending on output key order.
+  let jsPath;
+  for (const [file, meta] of Object.entries(result.metafile.outputs)) {
+    if (meta.entryPoint) {
+      jsPath = path.resolve(root, file);
+      break;
+    }
+  }
   if (!jsPath) {
     throw new Error('esbuild produced no JavaScript output');
   }
@@ -169,8 +177,20 @@ async function main() {
   const toHref = (file) =>
     `${publicUrl}/${path.relative(outdir, file).split(path.sep).join('/')}`;
 
-  let html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
-  html = html.replace(/%PUBLIC_URL%/g, publicUrl);
+  const rawHtml = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
+  // Validate the raw template before substitution: %PUBLIC_URL% is
+  // replaced globally below, so checking the substituted output for it
+  // could never fire. Any other %...% placeholder in the template is a
+  // typo or an unsupported CRA feature and must fail the build instead
+  // of shipping unresolved.
+  for (const match of rawHtml.matchAll(/%([A-Z][A-Z0-9_]*)%/g)) {
+    if (match[1] !== 'PUBLIC_URL') {
+      throw new Error(
+        `public/index.html contains unknown placeholder ${match[0]}`
+      );
+    }
+  }
+  let html = rawHtml.replace(/%PUBLIC_URL%/g, publicUrl);
   if (cssPath) {
     html = html.replace(
       '</head>',
@@ -181,16 +201,29 @@ async function main() {
     '</body>',
     `    <script src="${toHref(jsPath)}" defer></script>\n  </body>`
   );
+  // The replaces above are silent no-ops when the closing tags are
+  // missing, uppercase, or written as "</body >"; fail loudly instead
+  // of emitting an index.html without the bundle and shipping a blank
+  // page with exit code 0.
+  if (!html.includes(`src="${toHref(jsPath)}"`)) {
+    throw new Error(
+      'Failed to inject the bundle <script> tag into index.html '
+        + '(no </body> closing tag in public/index.html?)'
+    );
+  }
+  if (cssPath && !html.includes(`href="${toHref(cssPath)}"`)) {
+    throw new Error(
+      'Failed to inject the stylesheet <link> tag into index.html '
+        + '(no </head> closing tag in public/index.html?)'
+    );
+  }
   fs.writeFileSync(path.join(outdir, 'index.html'), html);
 
   // Validate the output before declaring success: the deploy workflow's
   // only gate is that this script exits 0, so a build that emits a
-  // broken index.html (an unresolved placeholder, or a script/
-  // stylesheet/copy-asset reference that does not resolve to an emitted
-  // file) must fail here instead of deploying to GitHub Pages.
-  if (html.includes('%PUBLIC_URL%')) {
-    throw new Error('Generated index.html contains unresolved %PUBLIC_URL% placeholders');
-  }
+  // broken index.html (a script/stylesheet/copy-asset reference that
+  // does not resolve to an emitted file) must fail here instead of
+  // deploying to GitHub Pages.
   const externalRef = /^(?:[a-z]+:)?\/\//i;
   const assetPath = (ref) => {
     let file = ref.split('#')[0].split('?')[0];
@@ -200,8 +233,12 @@ async function main() {
     return path.join(outdir, file.replace(/^\.?\//, ''));
   };
   const refs = [];
-  for (const match of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
-    refs.push(match[1]);
+  // Require whitespace (or line start) before the attribute name so the
+  // pattern does not false-match the src/href tail of hyphenated
+  // attributes like data-src, and accept single-quoted values too.
+  const attrPattern = /(?:^|\s)(?:src|href)\s*=\s*(?:"([^"]+)"|'([^']+)')/g;
+  for (const match of html.matchAll(attrPattern)) {
+    refs.push(match[1] !== undefined ? match[1] : match[2]);
   }
   for (const ref of refs) {
     if (externalRef.test(ref) || ref.startsWith('data:')) {
@@ -218,7 +255,13 @@ async function main() {
   console.log(`Done in ${elapsed}s. Output written to ${path.relative(root, outdir)}/`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+// Exported for scripts/build.test.js; requiring this module has no
+// side effects beyond reading package.json.
+module.exports = { getPublicUrl };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

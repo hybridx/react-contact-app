@@ -17,6 +17,7 @@
     "build": "node scripts/build.js",
     "build:esbuild": "node scripts/build.js",
     "test": "react-scripts test",
+    "test:build": "node scripts/build.test.js",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
