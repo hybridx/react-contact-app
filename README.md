@@ -75,12 +75,23 @@ localStorage storage helpers and the contact-list persistence.
 
 ### `npm run build`
 
-Builds the app for production to the `build` folder.<br />
-It correctly bundles React in production mode and optimizes the build for the
-best performance.
+Builds the app for production to the `build` folder.
 
-The build is minified and the filenames include the hashes.<br />
-Your app is ready to be deployed!
+The production build uses [esbuild](https://esbuild.github.io/) via
+[`scripts/build.js`](scripts/build.js) instead of the Create React App
+webpack pipeline. It bundles `src/index.js` (minified, with sourcemaps)
+into `build/static/js/`, the imported CSS into `build/static/css/`, copies
+the `public/` assets into `build/`, and generates `build/index.html` from
+`public/index.html` — substituting the `%PUBLIC_URL%` placeholders and
+injecting the hashed script and stylesheet tags. The public path comes
+from the `homepage` field in `package.json`, so the build keeps working
+at the GitHub Pages subpath.
+
+`npm start` and `npm test` still run through `react-scripts` (esbuild
+provides neither a dev server nor a test runner), so the CRA dependency
+stays for development and testing.
+
+An alias, `npm run build:esbuild`, runs the same script.
 
 See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment)
 for more information.
