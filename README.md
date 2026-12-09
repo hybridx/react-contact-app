@@ -31,11 +31,11 @@ React and Bootstrap styling.
   says so via a status message instead of failing silently.
 - **Contact detail modal** — shows the contact's name, email, phone,
   address, birthday and notes, with Edit and Remove actions and an Add
-  Contact action in the header. Add Contact appends the current form values to the list (and
-  persists them); an invalid phone or email value, or an empty name, is
-  never persisted. When the list is empty, an Add Contact button beside
-  the "No contacts yet" message opens the same modal, so an empty list can
-  grow again.
+  Contact action in the header. Add Contact appends the current form
+  values to the list (and persists them); an invalid phone or email
+  value, or an empty name, is never persisted. When the list is empty,
+  an Add Contact button beside the "No contacts yet" message opens the
+  same modal, so an empty list can grow again.
 - **Phone validation** — a phone number may contain digits, spaces and the
   separators `+ - ( )`, and is otherwise rejected. The field is optional: an
   empty value is valid.

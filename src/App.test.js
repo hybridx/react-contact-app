@@ -640,6 +640,25 @@ describe('contact card accessibility', () => {
     expect(names).toHaveLength(12);
     expect(new Set(names).size).toBe(12);
   });
+
+  test('cards activate via Enter and Space like a native button', () => {
+    const { getByText, getByRole, queryByRole } = render(<App />);
+
+    const card = getByText('A');
+    card.focus();
+    fireEvent.keyDown(card, { key: 'Enter' });
+
+    expect(getByRole('dialog')).toHaveClass('show');
+
+    fireEvent.keyDown(getByRole('dialog'), { key: 'Escape' });
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(getByText('B'), { key: ' ' });
+
+    // The modal opens and focus moves into it, onto the Close button.
+    expect(getByRole('dialog')).toHaveClass('show');
+    expect(getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
 });
 
 describe('detail modal interaction', () => {
@@ -1590,6 +1609,34 @@ describe('contact favorites', () => {
     expect(getByText('Remove')).toBeDisabled();
   });
 
+  test('the star toggles via Enter and Space without opening the detail modal', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, queryByRole } = render(<App />);
+
+    const star = getByRole('button',
+      { name: /charlie three, contact c: add to favorites/i });
+    star.focus();
+
+    // Enter toggles the favorite on: aria-pressed flips, the change
+    // is persisted, and the detail modal stays closed — the card's
+    // keydown activation must not hijack the star's keydown.
+    fireEvent.keyDown(star, { key: 'Enter' });
+
+    expect(star).toHaveAttribute('aria-pressed', 'true');
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+    let stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.find((contact) => contact.id === 'c').favorite).toBe(true);
+
+    // Space toggles the favorite back off, still without opening
+    // the detail modal.
+    fireEvent.keyDown(star, { key: ' ' });
+
+    expect(star).toHaveAttribute('aria-pressed', 'false');
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+    stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.find((contact) => contact.id === 'c').favorite).toBe(false);
+  });
+
   test('a favorite survives remounting the app and still leads the grid', () => {
     saveContacts(mixedContacts());
     const first = render(<App />);
@@ -1608,25 +1655,6 @@ describe('contact favorites', () => {
     // stored order while the non-favorite stays behind.
     expect(cardTitles(second.container))
       .toEqual(['Alpha One', 'Bravo Two', 'Charlie Three']);
-  });
-
-  test('cards activate via Enter and Space like a native button', () => {
-    const { getByText, getByRole, queryByRole } = render(<App />);
-
-    const card = getByText('A');
-    card.focus();
-    fireEvent.keyDown(card, { key: 'Enter' });
-
-    expect(getByRole('dialog')).toHaveClass('show');
-
-    fireEvent.keyDown(getByRole('dialog'), { key: 'Escape' });
-    expect(queryByRole('dialog')).not.toBeInTheDocument();
-
-    fireEvent.keyDown(getByText('B'), { key: ' ' });
-
-    // The modal opens and focus moves into it, onto the Close button.
-    expect(getByRole('dialog')).toHaveClass('show');
-    expect(getByRole('button', { name: 'Close' })).toHaveFocus();
   });
 });
 

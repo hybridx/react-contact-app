@@ -121,6 +121,12 @@ export class Modal extends React.Component {
       // Status message announcing a completed add; rendered with
       // role="status" like the removal notice.
       addNotice: null,
+      // Status message announcing a completed favorite toggle;
+      // rendered with role="status" like the other notices so
+      // screen-reader users learn that the contact moved to (or
+      // back from) the front of the grid — the aria-pressed flip
+      // alone is not announced as a change.
+      favoriteNotice: null,
       // Whether the contact detail modal is shown. Its open state is
       // managed here in React rather than via Bootstrap's data-toggle,
       // so the modal can also be closed programmatically — notably
@@ -304,10 +310,14 @@ export class Modal extends React.Component {
   }
 
   // Flips a contact's favorite flag and persists the list, so the
-  // starred state survives a page refresh. A failed write is
-  // announced like the other persistence paths instead of silently
-  // losing the change on the next refresh.
+  // starred state survives a page refresh. The toggle (and the
+  // reorder it causes in the grid) is announced via a status message
+  // like the add and remove flows, and a failed write is announced
+  // instead of silently losing the change on the next refresh.
   handleFavoriteToggle(contactId) {
+    const toggled = this.state.contacts.find(
+      (contact) => contact.id === contactId
+    );
     const nextContacts = this.state.contacts.map((contact) => (
       contact.id === contactId
         ? { ...contact, favorite: !contact.favorite }
@@ -316,6 +326,11 @@ export class Modal extends React.Component {
     const saved = saveContacts(nextContacts);
     this.setState((prevState) => ({
       contacts: nextContacts,
+      favoriteNotice: toggled
+        ? `${toggled.name} ${toggled.favorite
+            ? 'removed from'
+            : 'added to'} favorites.`
+        : null,
       storageNotice: saved
         ? (prevState.storageNoticeKind === 'load'
             ? prevState.storageNotice
@@ -331,10 +346,32 @@ export class Modal extends React.Component {
   // role="button" container rather than a native button so the
   // favorite star can be a real button inside it without nesting
   // interactive elements; Enter and Space therefore activate the
-  // card here, the way a native button would.
+  // card here, the way a native button would. Keydowns from
+  // controls nested inside the card (the star) must not activate
+  // the card: the preventDefault below would suppress the inner
+  // control's own activation and the card click would open the
+  // detail modal instead, so only keydowns on the card itself
+  // activate it.
   handleCardKeyDown(event) {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
+      event.currentTarget.click();
+    }
+  }
+
+  // Keyboard activation for the favorite star. Enter and Space are
+  // handled here with preventDefault and an explicit click() so the
+  // keyboard path runs the exact same handler as the mouse path;
+  // preventing the default also suppresses the native activation a
+  // real browser would fire for the key, so the toggle is never
+  // applied twice.
+  handleStarKeyDown(event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
       event.currentTarget.click();
     }
   }
@@ -350,6 +387,7 @@ export class Modal extends React.Component {
       selectedContactId: contact.id,
       removalNotice: null,
       addNotice: null,
+      favoriteNotice: null,
       confirmingRemove: false,
       detailModalOpen: true,
     }, () => {
@@ -373,6 +411,7 @@ export class Modal extends React.Component {
       confirmingRemove: false,
       removalNotice: null,
       addNotice: null,
+      favoriteNotice: null,
       detailModalOpen: true,
       ...DEFAULT_CONTACT,
       nameEdited: false,
@@ -645,8 +684,9 @@ export class Modal extends React.Component {
              element is nested inside the card's role="button"
              container (invalid HTML inside a native button, and an
              a11y regression either way). The toggle stops propagation
-             so it does not also open the detail modal as a card
-             click would. */ }
+             on both the click and the keydown path so it never also
+             opens the detail modal as a card activation would;
+             keyboard activation is handled in handleStarKeyDown. */ }
         <button
           type="button"
           className={ contact.favorite
@@ -661,6 +701,7 @@ export class Modal extends React.Component {
             event.stopPropagation();
             this.handleFavoriteToggle(contact.id);
           } }
+          onKeyDown={ (event) => { this.handleStarKeyDown(event); } }
         >
           <i
             className={ contact.favorite ? 'fa fa-star' : 'far fa-star' }
@@ -716,6 +757,10 @@ export class Modal extends React.Component {
         { this.state.addNotice &&
           <p className="contact__notice" role="status">
             { this.state.addNotice }
+          </p> }
+        { this.state.favoriteNotice &&
+          <p className="contact__notice" role="status">
+            { this.state.favoriteNotice }
           </p> }
         { this.state.storageNotice &&
           <p className="contact__notice" role="status">
