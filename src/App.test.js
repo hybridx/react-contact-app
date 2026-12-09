@@ -1585,6 +1585,35 @@ describe('contact favorites', () => {
       .toEqual(['Bravo Two', 'Delta Four', 'Alpha One', 'Charlie Three']);
   });
 
+  test('toggling a favorite under an active search filter reorders the filtered grid only', () => {
+    saveContacts(mixedContacts());
+    const { getByLabelText, getByRole, container } = render(<App />);
+
+    // Every name contains an "a", so the filter narrows by
+    // ordering only, not by membership.
+    fireEvent.change(getByLabelText(/search/i), { target: { value: 'a' } });
+
+    const star = getByRole('button',
+      { name: /charlie three, contact c: add to favorites/i });
+    fireEvent.click(star);
+
+    expect(star).toHaveAttribute('aria-pressed', 'true');
+    // The filtered grid reorders favorites-first: Charlie joins
+    // Bravo ahead of the non-favorites, keeping the relative order
+    // within each group.
+    expect(cardTitles(container))
+      .toEqual(['Bravo Two', 'Charlie Three', 'Alpha One']);
+    // The persisted array keeps the stored (unsorted) order — only
+    // the toggled contact's favorite flag changed, so removals,
+    // persistence and the next filter keep operating on the stored
+    // order.
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.map((contact) => contact.name))
+      .toEqual(['Alpha One', 'Bravo Two', 'Charlie Three']);
+    expect(stored.map((contact) => contact.favorite))
+      .toEqual([false, true, true]);
+  });
+
   test('toggling the star favorites a contact, reorders the grid and persists', () => {
     saveContacts(mixedContacts());
     const { getByRole, container } = render(<App />);
