@@ -165,8 +165,6 @@ managed by `fullsend repos install` from the fleet manifest in
 Settings resolve per field, first match wins, in this order: the repo
 overlay (`.fullsend/config.yaml`), then the shared preset
 (`.fullsend/config.base.yaml`), then fullsend's compiled-in defaults.
-This repo's overlay only remaps the `code` and `fix` agent models and
-sets the runtime; every other setting falls through to the preset.
 
 An excerpt of the two checked-in files:
 
