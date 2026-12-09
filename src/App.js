@@ -46,6 +46,7 @@ const DEFAULT_CONTACT = {
   name: 'John Doe',
   email: 'jdoe@redhat.com',
   ...DEMO_CONTACT,
+  notes: '',
 };
 
 // The contacts shown in the grid. Each contact carries a stable id and
@@ -62,6 +63,8 @@ const DEFAULT_CONTACTS = [
   name: 'Deepesh Nair',
   email: 'denair@redhat.com',
   ...DEMO_CONTACT,
+  favorite: false,
+  notes: '',
 }));
 
 // Status notices for the persistence outcomes, rendered with
@@ -118,6 +121,12 @@ export class Modal extends React.Component {
       // Status message announcing a completed add; rendered with
       // role="status" like the removal notice.
       addNotice: null,
+      // Status message announcing a completed favorite toggle;
+      // rendered with role="status" like the other notices so
+      // screen-reader users learn that the contact moved to (or
+      // back from) the front of the grid — the aria-pressed flip
+      // alone is not announced as a change.
+      favoriteNotice: null,
       // Whether the contact detail modal is shown. Its open state is
       // managed here in React rather than via Bootstrap's data-toggle,
       // so the modal can also be closed programmatically — notably
@@ -137,10 +146,13 @@ export class Modal extends React.Component {
       emailEdited: false,
       addressEdited: false,
       birthdayEdited: false,
+      // Whether the user has typed in the notes field; like the
+      // other fields, a card click must never clobber it.
+      notesEdited: false,
     };
   }
   handleClick(contact) {
-    const { name, phone, email, address, birthday } = contact;
+    const { name, phone, email, address, birthday, notes } = contact;
     this.setState((prevState) => ({
       // Gate: an invalid phone or email value is never persisted — when
       // one is passed, the update is refused and the current value is
@@ -168,6 +180,10 @@ export class Modal extends React.Component {
         birthday !== undefined && !prevState.birthdayEdited
           ? birthday
           : prevState.birthday,
+      notes:
+        notes !== undefined && !prevState.notesEdited
+          ? notes
+          : prevState.notes,
       // Reset the edit latches together with the card's fields so the
       // next card click can apply its values. The gates above still
       // read the pre-click flags, so a value the user is actively
@@ -178,6 +194,7 @@ export class Modal extends React.Component {
       emailEdited: false,
       addressEdited: false,
       birthdayEdited: false,
+      notesEdited: false,
     }));
   }
 
@@ -189,7 +206,8 @@ export class Modal extends React.Component {
   // write is reported instead of silently losing the change on the
   // next refresh.
   handleAddContact() {
-    const { contacts, name, email, phone, address, birthday } = this.state;
+    const { contacts, name, email, phone, address, birthday, notes } =
+      this.state;
     // The name is required (an empty or whitespace-only value is
     // never persisted) and is stored trimmed, so a padded entry
     // cannot be saved and redisplayed with its surrounding
@@ -207,6 +225,8 @@ export class Modal extends React.Component {
       phone,
       address,
       birthday,
+      favorite: false,
+      notes,
     };
     const nextContacts = [...contacts, contact];
     const saved = saveContacts(nextContacts);
@@ -232,6 +252,7 @@ export class Modal extends React.Component {
       emailEdited: false,
       addressEdited: false,
       birthdayEdited: false,
+      notesEdited: false,
       // Announce the add so screen reader users and users behind
       // the modal overlay learn that the contact was appended.
       addNotice: `${trimmedName} was added to your contacts.`,
@@ -280,6 +301,81 @@ export class Modal extends React.Component {
     this.setState({ birthday: event.target.value, birthdayEdited: true });
   }
 
+  // The notes input is controlled like the address and birthday
+  // inputs: its displayed value follows the detail-view resets, and
+  // the edit latch keeps a card click from clobbering a note being
+  // written while making an added contact capture it.
+  handleNotesChange(event) {
+    this.setState({ notes: event.target.value, notesEdited: true });
+  }
+
+  // Flips a contact's favorite flag and persists the list, so the
+  // starred state survives a page refresh. The toggle (and the
+  // reorder it causes in the grid) is announced via a status message
+  // like the add and remove flows, and a failed write is announced
+  // instead of silently losing the change on the next refresh.
+  handleFavoriteToggle(contactId) {
+    const toggled = this.state.contacts.find(
+      (contact) => contact.id === contactId
+    );
+    const nextContacts = this.state.contacts.map((contact) => (
+      contact.id === contactId
+        ? { ...contact, favorite: !contact.favorite }
+        : contact
+    ));
+    const saved = saveContacts(nextContacts);
+    this.setState((prevState) => ({
+      contacts: nextContacts,
+      favoriteNotice: toggled
+        ? `${toggled.name} ${toggled.favorite
+            ? 'removed from'
+            : 'added to'} favorites.`
+        : null,
+      storageNotice: saved
+        ? (prevState.storageNoticeKind === 'load'
+            ? prevState.storageNotice
+            : null)
+        : SAVE_FAILED_NOTICE,
+      storageNoticeKind: saved
+        ? (prevState.storageNoticeKind === 'load' ? 'load' : null)
+        : 'save',
+    }));
+  }
+
+  // Keyboard activation for the contact cards. The card is a
+  // role="button" container rather than a native button so the
+  // favorite star can be a real button inside it without nesting
+  // interactive elements; Enter and Space therefore activate the
+  // card here, the way a native button would. Keydowns from
+  // controls nested inside the card (the star) must not activate
+  // the card: the preventDefault below would suppress the inner
+  // control's own activation and the card click would open the
+  // detail modal instead, so only keydowns on the card itself
+  // activate it.
+  handleCardKeyDown(event) {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.currentTarget.click();
+    }
+  }
+
+  // Keyboard activation for the favorite star. Enter and Space are
+  // handled here with preventDefault and an explicit click() so the
+  // keyboard path runs the exact same handler as the mouse path;
+  // preventing the default also suppresses the native activation a
+  // real browser would fire for the key, so the toggle is never
+  // applied twice.
+  handleStarKeyDown(event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.click();
+    }
+  }
+
   handleCardClick(contact, event) {
     // Remember which card opened the dialog so focus can return to it
     // when the detail modal is closed again.
@@ -291,6 +387,7 @@ export class Modal extends React.Component {
       selectedContactId: contact.id,
       removalNotice: null,
       addNotice: null,
+      favoriteNotice: null,
       confirmingRemove: false,
       detailModalOpen: true,
     }, () => {
@@ -314,6 +411,7 @@ export class Modal extends React.Component {
       confirmingRemove: false,
       removalNotice: null,
       addNotice: null,
+      favoriteNotice: null,
       detailModalOpen: true,
       ...DEFAULT_CONTACT,
       nameEdited: false,
@@ -321,6 +419,7 @@ export class Modal extends React.Component {
       emailEdited: false,
       addressEdited: false,
       birthdayEdited: false,
+      notesEdited: false,
     }, () => {
       this.focusDetailModal();
     });
@@ -341,6 +440,7 @@ export class Modal extends React.Component {
       emailEdited: false,
       addressEdited: false,
       birthdayEdited: false,
+      notesEdited: false,
     });
     if (this.openerCard && document.contains(this.openerCard)) {
       this.openerCard.focus();
@@ -401,6 +501,7 @@ export class Modal extends React.Component {
       emailEdited: false,
       addressEdited: false,
       birthdayEdited: false,
+      notesEdited: false,
       // Announce the removal so screen reader users learn that the
       // contact was deleted (rendered with role="status").
       removalNotice: `${prevState.name} was removed from your contacts.`,
@@ -544,12 +645,21 @@ export class Modal extends React.Component {
     // shown are filtered — the stored list is untouched, so
     // removals and persistence keep applying to every contact.
     const searchQuery = this.state.searchQuery.trim().toLowerCase();
-    const visibleContacts = searchQuery === ''
+    const matchingContacts = searchQuery === ''
       ? this.state.contacts
       : this.state.contacts.filter(
           (contact) =>
             String(contact.name).toLowerCase().includes(searchQuery)
         );
+    // Favorites lead the grid: the visible cards are ordered
+    // favorites-first while the relative order inside each group is
+    // preserved (the sort is stable), so starring a contact moves it
+    // ahead without reshuffling the rest. The slice keeps the stored
+    // list untouched: removals, persistence and the next filter keep
+    // operating on the stored order.
+    const visibleContacts = matchingContacts.slice().sort(
+      (a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0)
+    );
     // Each card's accessible name carries a positional suffix so it
     // stays unique even when contacts share a name and label (e.g.
     // two adds of the same name), letting screen-reader users tell
@@ -557,22 +667,65 @@ export class Modal extends React.Component {
     // visible under the current search, so they stay meaningful
     // while a filter is active.
     const contactCount = visibleContacts.length;
+    // Design note: the card is intentionally a role="button"
+    // container (tabIndex="0" plus the Enter/Space activation in
+    // handleCardKeyDown) rather than a native <button>, so controls
+    // like the favorite star can be real buttons inside it without
+    // nesting interactive elements. This is the accepted direction
+    // for card-contained controls: any future control hosted inside
+    // a card must be a real button that stops propagation on both
+    // the click and the keydown path and handles Enter/Space
+    // explicitly, and handleCardKeyDown keeps ignoring keydowns
+    // from nested controls so only the card itself activates it.
     const cardElements = visibleContacts.map((contact, index) =>
-      <button
+      <div
         key={ contact.id }
-        type="button"
+        role="button"
+        tabIndex={ 0 }
         className="contact__card"
         aria-label={ `${contact.name}, contact ${contact.label} ` +
           `(${index + 1} of ${contactCount})` }
         title={ contact.name }
         onClick={ (event) => { this.handleCardClick(contact, event); } }
-      >{ contact.label } </button>);
+        onKeyDown={ (event) => { this.handleCardKeyDown(event); } }
+      >
+        { contact.label }{' '}
+        { /* The favorite star is a separate button so no interactive
+             element is nested inside the card's role="button"
+             container (invalid HTML inside a native button, and an
+             a11y regression either way). The toggle stops propagation
+             on both the click and the keydown path so it never also
+             opens the detail modal as a card activation would;
+             keyboard activation is handled in handleStarKeyDown. */ }
+        <button
+          type="button"
+          className={ contact.favorite
+            ? 'contact__star contact__star--active'
+            : 'contact__star' }
+          aria-pressed={ contact.favorite }
+          aria-label={ `${contact.name}, contact ${contact.label}: ` +
+            (contact.favorite
+              ? 'remove from favorites'
+              : 'add to favorites') }
+          onClick={ (event) => {
+            event.stopPropagation();
+            this.handleFavoriteToggle(contact.id);
+          } }
+          onKeyDown={ (event) => { this.handleStarKeyDown(event); } }
+        >
+          <i
+            className={ contact.favorite ? 'fa fa-star' : 'far fa-star' }
+            aria-hidden="true"
+          ></i>
+        </button>
+      </div>);
 
     const name = this.state.name;
     const email = this.state.email;
     const phone = this.state.phone;
     const address = this.state.address;
     const birthday = this.state.birthday;
+    const notes = this.state.notes;
     const confirmingRemove = this.state.confirmingRemove;
     const hasSelection = this.state.selectedContactId !== null;
     const isNameInvalid = String(name).trim() === '';
@@ -614,6 +767,10 @@ export class Modal extends React.Component {
         { this.state.addNotice &&
           <p className="contact__notice" role="status">
             { this.state.addNotice }
+          </p> }
+        { this.state.favoriteNotice &&
+          <p className="contact__notice" role="status">
+            { this.state.favoriteNotice }
           </p> }
         { this.state.storageNotice &&
           <p className="contact__notice" role="status">
@@ -731,6 +888,18 @@ export class Modal extends React.Component {
                       id="date"
                       value={ birthday }
                       onChange={ (event) => this.handleBirthdayChange(event) }
+                    />
+                  </div>
+                  <div className="contact-information__item">
+                    <label htmlFor="notes">
+                      Notes
+                    </label>
+                    <input
+                      type="text"
+                      id="notes"
+                      value={ notes }
+                      placeholder="Add a note"
+                      onChange={ (event) => this.handleNotesChange(event) }
                     />
                   </div>
                 </div>

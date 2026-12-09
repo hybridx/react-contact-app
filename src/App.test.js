@@ -640,6 +640,25 @@ describe('contact card accessibility', () => {
     expect(names).toHaveLength(12);
     expect(new Set(names).size).toBe(12);
   });
+
+  test('cards activate via Enter and Space like a native button', () => {
+    const { getByText, getByRole, queryByRole } = render(<App />);
+
+    const card = getByText('A');
+    card.focus();
+    fireEvent.keyDown(card, { key: 'Enter' });
+
+    expect(getByRole('dialog')).toHaveClass('show');
+
+    fireEvent.keyDown(getByRole('dialog'), { key: 'Escape' });
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(getByText('B'), { key: ' ' });
+
+    // The modal opens and focus moves into it, onto the Close button.
+    expect(getByRole('dialog')).toHaveClass('show');
+    expect(getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
 });
 
 describe('detail modal interaction', () => {
@@ -698,17 +717,18 @@ describe('detail modal interaction', () => {
     fireEvent.click(getByText('D'));
     const dialog = getByRole('dialog');
     const editButton = getByRole('button', { name: 'Edit' });
-    const birthdayInput = getByLabelText(/birthday/i);
+    // The notes input is the last focusable element in the modal.
+    const notesInput = getByLabelText(/notes/i);
 
     // Tab from the last focusable element wraps to the first.
-    birthdayInput.focus();
+    notesInput.focus();
     fireEvent.keyDown(dialog, { key: 'Tab' });
     expect(editButton).toHaveFocus();
 
     // Shift+Tab from the first focusable element wraps to the last.
     editButton.focus();
     fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
-    expect(birthdayInput).toHaveFocus();
+    expect(notesInput).toHaveFocus();
   });
 });
 
@@ -875,7 +895,15 @@ describe('contacts storage helpers', () => {
     saveContacts(contacts, storage);
 
     expect(storage.getItem(STORAGE_KEY)).toBe(JSON.stringify(contacts));
-    expect(loadContacts(storage)).toEqual({ contacts, loadFailed: false });
+    // The load backfills the notes and favorite defaults on entries
+    // persisted without them (see the migration tests below).
+    expect(loadContacts(storage)).toEqual({
+      contacts: [
+        { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com',
+          favorite: false, notes: '' },
+      ],
+      loadFailed: false,
+    });
   });
 
   test('loadContacts reports a failed read for unreadable or non-list data', () => {
@@ -1443,5 +1471,370 @@ describe('handleClick email gate', () => {
     act(() => { modal.handleClick({ email: 'other@example.com' }); });
 
     expect(emailInput.value).toBe('other@example.com');
+  });
+});
+
+describe('contact data migration', () => {
+  test('loadContacts backfills favorite and notes on legacy entries', () => {
+    const legacy = [
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com' },
+      { id: 'b', label: 'B', name: 'John Doe', email: 'jdoe@example.com',
+        favorite: true, notes: 'Met at KubeCon' },
+    ];
+    const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify(legacy) });
+
+    const { contacts, loadFailed } = loadContacts(storage);
+
+    expect(loadFailed).toBe(false);
+    // The legacy entry gains the defaults; values already present
+    // are kept exactly as stored.
+    expect(contacts[0]).toEqual({ ...legacy[0], favorite: false, notes: '' });
+    expect(contacts[1]).toEqual(legacy[1]);
+  });
+
+  test('loadContacts normalizes corrupt favorite and notes values', () => {
+    // Hand-corrupted persisted data (a null or non-string notes, a
+    // non-boolean favorite) must not reach the UI unvalidated: it
+    // is normalized to the defaults like any other malformed field.
+    const stored = [
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com',
+        favorite: null, notes: null },
+      { id: 'b', label: 'B', name: 'John Doe', email: 'jdoe@example.com',
+        favorite: 'yes', notes: 42 },
+    ];
+    const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify(stored) });
+
+    const { contacts, loadFailed } = loadContacts(storage);
+
+    expect(loadFailed).toBe(false);
+    expect(contacts[0].favorite).toBe(false);
+    expect(contacts[0].notes).toBe('');
+    expect(contacts[1].favorite).toBe(false);
+    expect(contacts[1].notes).toBe('');
+  });
+
+  test('a legacy list round-trips through saveContacts with the backfilled fields', () => {
+    const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify([
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com' },
+    ]) });
+
+    const { contacts } = loadContacts(storage);
+    saveContacts(contacts, storage);
+
+    expect(loadContacts(storage)).toEqual({ contacts, loadFailed: false });
+  });
+
+  test('legacy contacts load in the app without errors', () => {
+    // Old data (no favorite/notes fields) must load cleanly: the
+    // cards render and the detail modal opens with the backfilled
+    // notes default.
+    saveContacts([
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com' },
+    ]);
+
+    const { getByTitle, getByLabelText, queryByRole } = render(<App />);
+
+    fireEvent.click(getByTitle('Jane Roe'));
+
+    expect(getByLabelText(/notes/i).value).toBe('');
+    expect(queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('contact favorites', () => {
+  function mixedContacts() {
+    return [
+      { id: 'a', label: 'A', name: 'Alpha One', email: 'a@example.com',
+        phone: '555-0100', address: '', birthday: '' },
+      { id: 'b', label: 'B', name: 'Bravo Two', email: 'b@example.com',
+        phone: '555-0101', address: '', birthday: '', favorite: true },
+      { id: 'c', label: 'C', name: 'Charlie Three', email: 'c@example.com',
+        phone: '555-0102', address: '', birthday: '' },
+    ];
+  }
+
+  function cardTitles(container) {
+    return [...container.querySelectorAll('.contact__card')]
+      .map((card) => card.title);
+  }
+
+  test('favorites lead the grid while the order within each group is kept', () => {
+    saveContacts(mixedContacts());
+
+    const { container } = render(<App />);
+
+    // The favorite (Bravo) leads; the non-favorites keep their
+    // stored relative order behind it.
+    expect(cardTitles(container))
+      .toEqual(['Bravo Two', 'Alpha One', 'Charlie Three']);
+  });
+
+  test('favorites lead the grid under an active search filter', () => {
+    saveContacts([
+      ...mixedContacts(),
+      { id: 'd', label: 'D', name: 'Delta Four', email: 'd@example.com',
+        phone: '555-0103', address: '', birthday: '', favorite: true },
+    ]);
+    const { getByLabelText, container } = render(<App />);
+
+    // Every name contains an "a", so the filter only narrows by
+    // ordering, not by membership.
+    fireEvent.change(getByLabelText(/search/i), { target: { value: 'a' } });
+
+    expect(cardTitles(container))
+      .toEqual(['Bravo Two', 'Delta Four', 'Alpha One', 'Charlie Three']);
+  });
+
+  test('toggling a favorite under an active search filter reorders the filtered grid only', () => {
+    saveContacts(mixedContacts());
+    const { getByLabelText, getByRole, container } = render(<App />);
+
+    // Every name contains an "a", so the filter narrows by
+    // ordering only, not by membership.
+    fireEvent.change(getByLabelText(/search/i), { target: { value: 'a' } });
+
+    const star = getByRole('button',
+      { name: /charlie three, contact c: add to favorites/i });
+    fireEvent.click(star);
+
+    expect(star).toHaveAttribute('aria-pressed', 'true');
+    // The filtered grid reorders favorites-first: Charlie joins
+    // Bravo ahead of the non-favorites, keeping the relative order
+    // within each group.
+    expect(cardTitles(container))
+      .toEqual(['Bravo Two', 'Charlie Three', 'Alpha One']);
+    // The persisted array keeps the stored (unsorted) order — only
+    // the toggled contact's favorite flag changed, so removals,
+    // persistence and the next filter keep operating on the stored
+    // order.
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.map((contact) => contact.name))
+      .toEqual(['Alpha One', 'Bravo Two', 'Charlie Three']);
+    expect(stored.map((contact) => contact.favorite))
+      .toEqual([false, true, true]);
+  });
+
+  test('toggling the star favorites a contact, reorders the grid and persists', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, container } = render(<App />);
+
+    const star = getByRole('button',
+      { name: /charlie three, contact c: add to favorites/i });
+    expect(star).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(star);
+
+    expect(star).toHaveAttribute('aria-pressed', 'true');
+    // Charlie joins the favorites, keeping its relative order after
+    // the already-favorite Bravo.
+    expect(cardTitles(container))
+      .toEqual(['Bravo Two', 'Charlie Three', 'Alpha One']);
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.find((contact) => contact.id === 'c').favorite).toBe(true);
+  });
+
+  test('toggling the star off moves the contact back behind the favorites', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, container } = render(<App />);
+
+    fireEvent.click(
+      getByRole('button', { name: /bravo two, contact b: remove from favorites/i })
+    );
+
+    expect(cardTitles(container))
+      .toEqual(['Alpha One', 'Bravo Two', 'Charlie Three']);
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.find((contact) => contact.id === 'b').favorite).toBe(false);
+  });
+
+  test('the star toggle does not open the detail modal or select the card', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, queryByRole, getByText } = render(<App />);
+
+    fireEvent.click(
+      getByRole('button', { name: /alpha one, contact a: add to favorites/i })
+    );
+
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+    expect(getByText('Remove')).toBeDisabled();
+  });
+
+  test('the star toggles via Enter and Space without opening the detail modal', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, queryByRole } = render(<App />);
+
+    const star = getByRole('button',
+      { name: /charlie three, contact c: add to favorites/i });
+    star.focus();
+
+    // Enter toggles the favorite on: aria-pressed flips, the change
+    // is persisted, and the detail modal stays closed — the card's
+    // keydown activation must not hijack the star's keydown.
+    fireEvent.keyDown(star, { key: 'Enter' });
+
+    expect(star).toHaveAttribute('aria-pressed', 'true');
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+    let stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.find((contact) => contact.id === 'c').favorite).toBe(true);
+
+    // Space toggles the favorite back off, still without opening
+    // the detail modal.
+    fireEvent.keyDown(star, { key: ' ' });
+
+    expect(star).toHaveAttribute('aria-pressed', 'false');
+    expect(queryByRole('dialog')).not.toBeInTheDocument();
+    stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored.find((contact) => contact.id === 'c').favorite).toBe(false);
+  });
+
+  test('a favorite survives remounting the app and still leads the grid', () => {
+    saveContacts(mixedContacts());
+    const first = render(<App />);
+
+    fireEvent.click(
+      first.getByRole('button', { name: /alpha one, contact a: add to favorites/i })
+    );
+    first.unmount();
+
+    const second = render(<App />);
+
+    expect(second
+      .getByRole('button', { name: /alpha one, contact a: remove from favorites/i }))
+      .toHaveAttribute('aria-pressed', 'true');
+    // Alpha joined the favorites, so it leads alongside Bravo in the
+    // stored order while the non-favorite stays behind.
+    expect(cardTitles(second.container))
+      .toEqual(['Alpha One', 'Bravo Two', 'Charlie Three']);
+  });
+
+  test('toggling the star announces the change via a status message', () => {
+    saveContacts(mixedContacts());
+    const { getByRole } = render(<App />);
+
+    // Favoriting a non-favorite announces the direction the contact
+    // moved in, so screen-reader users learn it leads the grid now.
+    fireEvent.click(
+      getByRole('button', { name: /charlie three, contact c: add to favorites/i })
+    );
+    expect(getByRole('status'))
+      .toHaveTextContent('Charlie Three added to favorites.');
+
+    // Un-favoriting announces the opposite direction.
+    fireEvent.click(
+      getByRole('button', { name: /bravo two, contact b: remove from favorites/i })
+    );
+    expect(getByRole('status'))
+      .toHaveTextContent('Bravo Two removed from favorites.');
+  });
+
+  test('opening the detail modal clears the favorite toggle notice', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, getByTitle, queryByRole, queryByText } = render(<App />);
+
+    fireEvent.click(
+      getByRole('button', { name: /charlie three, contact c: add to favorites/i })
+    );
+    expect(queryByText(/added to favorites\./i)).toBeInTheDocument();
+
+    // Opening a card clears the notice so it cannot be confused
+    // with the outcome of whatever happens inside the modal.
+    fireEvent.click(getByTitle('Alpha One'));
+
+    expect(queryByRole('dialog')).toBeInTheDocument();
+    expect(queryByText(/added to favorites\./i)).not.toBeInTheDocument();
+  });
+
+  test('a failed favorite toggle write is announced', () => {
+    // The contacts are seeded first, while the real storage is
+    // still reachable; then jsdom's localStorage methods cannot be
+    // spied on directly, so spy on the property getter and hand out
+    // a storage whose writes always fail.
+    saveContacts(mixedContacts());
+    const realStorage = window.localStorage;
+    const failingStorage = {
+      getItem: (key) => realStorage.getItem(key),
+      setItem: () => { throw new Error('quota exceeded'); },
+      removeItem: (key) => realStorage.removeItem(key),
+      clear: () => realStorage.clear(),
+    };
+    const getter = jest.spyOn(window, 'localStorage', 'get')
+      .mockReturnValue(failingStorage);
+    try {
+      const { getByRole, getByText } = render(<App />);
+
+      const star = getByRole('button',
+        { name: /charlie three, contact c: add to favorites/i });
+      fireEvent.click(star);
+
+      // The toggle is applied for the current session, and the
+      // failed write is announced instead of silently lost on
+      // refresh.
+      expect(star).toHaveAttribute('aria-pressed', 'true');
+      expect(getByText(/charlie three added to favorites\./i))
+        .toHaveAttribute('role', 'status');
+      expect(getByText(/contacts could not be saved/i))
+        .toHaveAttribute('role', 'status');
+    } finally {
+      getter.mockRestore();
+    }
+  });
+});
+
+describe('contact notes', () => {
+  test('the detail modal shows the contact notes', () => {
+    saveContacts([
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com',
+        phone: '555-0100', address: '', birthday: '', notes: 'Met at KubeCon' },
+    ]);
+
+    const { getByTitle, getByLabelText } = render(<App />);
+
+    fireEvent.click(getByTitle('Jane Roe'));
+
+    expect(getByLabelText(/notes/i).value).toBe('Met at KubeCon');
+  });
+
+  test('typing notes captures them when the contact is added', () => {
+    const { getByLabelText, getByText, getByTitle } = render(<App />);
+
+    fireEvent.change(getByLabelText(/name/i), { target: { value: 'Jane Roe' } });
+    fireEvent.change(getByLabelText(/notes/i),
+      { target: { value: 'Works in support' } });
+    fireEvent.click(getByText('Add Contact'));
+
+    expect(getByTitle('Jane Roe')).toBeInTheDocument();
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    expect(stored[10].notes).toBe('Works in support');
+  });
+
+  test('clicking a contact card does not clobber the notes being edited', () => {
+    const { getByLabelText, getByText } = render(<App />);
+
+    fireEvent.change(getByLabelText(/notes/i), { target: { value: 'Personal note' } });
+    fireEvent.click(getByText('A'));
+
+    expect(getByLabelText(/notes/i).value).toBe('Personal note');
+  });
+
+  test('applies the card notes again on the next card click after an edit', () => {
+    saveContacts([
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com',
+        phone: '555-0100', address: '', birthday: '', notes: 'Met at KubeCon' },
+      { id: 'b', label: 'B', name: 'John Doe', email: 'jdoe@example.com',
+        phone: '555-0101', address: '', birthday: '', notes: 'Neighbor' },
+    ]);
+    const { getByTitle, getByLabelText } = render(<App />);
+
+    fireEvent.click(getByTitle('Jane Roe'));
+    expect(getByLabelText(/notes/i).value).toBe('Met at KubeCon');
+
+    fireEvent.change(getByLabelText(/notes/i), { target: { value: 'Edited' } });
+    fireEvent.click(getByTitle('John Doe'));
+
+    // The edited value is protected on the click that follows the
+    // edit, and the next card click applies its notes again.
+    expect(getByLabelText(/notes/i).value).toBe('Edited');
+    fireEvent.click(getByTitle('Jane Roe'));
+    expect(getByLabelText(/notes/i).value).toBe('Met at KubeCon');
   });
 });
