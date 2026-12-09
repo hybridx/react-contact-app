@@ -1492,6 +1492,27 @@ describe('contact data migration', () => {
     expect(contacts[1]).toEqual(legacy[1]);
   });
 
+  test('loadContacts normalizes corrupt favorite and notes values', () => {
+    // Hand-corrupted persisted data (a null or non-string notes, a
+    // non-boolean favorite) must not reach the UI unvalidated: it
+    // is normalized to the defaults like any other malformed field.
+    const stored = [
+      { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com',
+        favorite: null, notes: null },
+      { id: 'b', label: 'B', name: 'John Doe', email: 'jdoe@example.com',
+        favorite: 'yes', notes: 42 },
+    ];
+    const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify(stored) });
+
+    const { contacts, loadFailed } = loadContacts(storage);
+
+    expect(loadFailed).toBe(false);
+    expect(contacts[0].favorite).toBe(false);
+    expect(contacts[0].notes).toBe('');
+    expect(contacts[1].favorite).toBe(false);
+    expect(contacts[1].notes).toBe('');
+  });
+
   test('a legacy list round-trips through saveContacts with the backfilled fields', () => {
     const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify([
       { id: 'a', label: 'A', name: 'Jane Roe', email: 'jane@example.com' },
@@ -1655,6 +1676,78 @@ describe('contact favorites', () => {
     // stored order while the non-favorite stays behind.
     expect(cardTitles(second.container))
       .toEqual(['Alpha One', 'Bravo Two', 'Charlie Three']);
+  });
+
+  test('toggling the star announces the change via a status message', () => {
+    saveContacts(mixedContacts());
+    const { getByRole } = render(<App />);
+
+    // Favoriting a non-favorite announces the direction the contact
+    // moved in, so screen-reader users learn it leads the grid now.
+    fireEvent.click(
+      getByRole('button', { name: /charlie three, contact c: add to favorites/i })
+    );
+    expect(getByRole('status'))
+      .toHaveTextContent('Charlie Three added to favorites.');
+
+    // Un-favoriting announces the opposite direction.
+    fireEvent.click(
+      getByRole('button', { name: /bravo two, contact b: remove from favorites/i })
+    );
+    expect(getByRole('status'))
+      .toHaveTextContent('Bravo Two removed from favorites.');
+  });
+
+  test('opening the detail modal clears the favorite toggle notice', () => {
+    saveContacts(mixedContacts());
+    const { getByRole, getByTitle, queryByRole, queryByText } = render(<App />);
+
+    fireEvent.click(
+      getByRole('button', { name: /charlie three, contact c: add to favorites/i })
+    );
+    expect(queryByText(/added to favorites\./i)).toBeInTheDocument();
+
+    // Opening a card clears the notice so it cannot be confused
+    // with the outcome of whatever happens inside the modal.
+    fireEvent.click(getByTitle('Alpha One'));
+
+    expect(queryByRole('dialog')).toBeInTheDocument();
+    expect(queryByText(/added to favorites\./i)).not.toBeInTheDocument();
+  });
+
+  test('a failed favorite toggle write is announced', () => {
+    // The contacts are seeded first, while the real storage is
+    // still reachable; then jsdom's localStorage methods cannot be
+    // spied on directly, so spy on the property getter and hand out
+    // a storage whose writes always fail.
+    saveContacts(mixedContacts());
+    const realStorage = window.localStorage;
+    const failingStorage = {
+      getItem: (key) => realStorage.getItem(key),
+      setItem: () => { throw new Error('quota exceeded'); },
+      removeItem: (key) => realStorage.removeItem(key),
+      clear: () => realStorage.clear(),
+    };
+    const getter = jest.spyOn(window, 'localStorage', 'get')
+      .mockReturnValue(failingStorage);
+    try {
+      const { getByRole, getByText } = render(<App />);
+
+      const star = getByRole('button',
+        { name: /charlie three, contact c: add to favorites/i });
+      fireEvent.click(star);
+
+      // The toggle is applied for the current session, and the
+      // failed write is announced instead of silently lost on
+      // refresh.
+      expect(star).toHaveAttribute('aria-pressed', 'true');
+      expect(getByText(/charlie three added to favorites\./i))
+        .toHaveAttribute('role', 'status');
+      expect(getByText(/contacts could not be saved/i))
+        .toHaveAttribute('role', 'status');
+    } finally {
+      getter.mockRestore();
+    }
   });
 });
 

@@ -46,13 +46,16 @@ function isContactList(value) {
 // read backfills the missing fields with their defaults —
 // favorite: false and notes: '' — so every contact in memory
 // carries the full shape the grid, the detail view and the favorite
-// toggle rely on. Values that are already present are kept exactly
-// as stored.
+// toggle rely on. The fields are normalized by type rather than by
+// key presence: hand-corrupted persisted values (a null or
+// non-string notes, a non-boolean favorite) are replaced with the
+// defaults too, matching the fail-soft validation applied to the
+// other fields instead of letting them reach the UI unvalidated.
 function migrateContacts(contacts) {
   return contacts.map((contact) => ({
     ...contact,
-    favorite: contact.favorite === undefined ? false : contact.favorite,
-    notes: contact.notes === undefined ? '' : contact.notes,
+    favorite: contact.favorite === true,
+    notes: typeof contact.notes === 'string' ? contact.notes : '',
   }));
 }
 

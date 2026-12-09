@@ -667,6 +667,16 @@ export class Modal extends React.Component {
     // visible under the current search, so they stay meaningful
     // while a filter is active.
     const contactCount = visibleContacts.length;
+    // Design note: the card is intentionally a role="button"
+    // container (tabIndex="0" plus the Enter/Space activation in
+    // handleCardKeyDown) rather than a native <button>, so controls
+    // like the favorite star can be real buttons inside it without
+    // nesting interactive elements. This is the accepted direction
+    // for card-contained controls: any future control hosted inside
+    // a card must be a real button that stops propagation on both
+    // the click and the keydown path and handles Enter/Space
+    // explicitly, and handleCardKeyDown keeps ignoring keydowns
+    // from nested controls so only the card itself activates it.
     const cardElements = visibleContacts.map((contact, index) =>
       <div
         key={ contact.id }
