@@ -41,6 +41,21 @@ function isContactList(value) {
     ));
 }
 
+// Entries persisted before the notes and favorite fields existed
+// load without them. Rather than rejecting that older data, the
+// read backfills the missing fields with their defaults —
+// favorite: false and notes: '' — so every contact in memory
+// carries the full shape the grid, the detail view and the favorite
+// toggle rely on. Values that are already present are kept exactly
+// as stored.
+function migrateContacts(contacts) {
+  return contacts.map((contact) => ({
+    ...contact,
+    favorite: contact.favorite === undefined ? false : contact.favorite,
+    notes: contact.notes === undefined ? '' : contact.notes,
+  }));
+}
+
 // Reads the persisted contact list. The outcome is returned as
 // { contacts, loadFailed } so callers can tell three cases apart:
 // a readable list (contacts set, loadFailed false), a first run with
@@ -61,7 +76,7 @@ export function loadContacts(storage) {
     if (!isContactList(contacts)) {
       return { contacts: null, loadFailed: true };
     }
-    return { contacts, loadFailed: false };
+    return { contacts: migrateContacts(contacts), loadFailed: false };
   } catch (error) {
     return { contacts: null, loadFailed: true };
   }

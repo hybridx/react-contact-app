@@ -11,6 +11,17 @@ React and Bootstrap styling.
 - **Contact search** — the search box above the grid filters the contact
   cards by name as you type, matching case-insensitively: searching for
   "john" finds "John Doe".
+- **Contact favorites** — every card carries a star toggle. Favorited
+  contacts lead the grid (under an active search too), the order within
+  each group is kept, and the starred state persists in `localStorage`.
+  The star is a separate button with `aria-pressed`, so no interactive
+  element is nested inside the card.
+- **Contact notes** — a free-text notes field per contact, shown in the
+  detail modal and persisted with the contact like the other fields.
+- **Data migration** — contacts saved before the notes and favorite
+  fields existed are loaded with the missing fields backfilled to their
+  defaults (`favorite: false`, `notes: ""`), so older data keeps working
+  without errors.
 - **Persistent contact list** — the contact list is stored in the browser's
   `localStorage` (key `react-contact-app.contacts`) and restored on the next
   visit, so contacts survive a page refresh; added and removed contacts are
@@ -18,9 +29,9 @@ React and Bootstrap styling.
   data never leaves the browser. When storage is unavailable or the saved
   list is unreadable, the app keeps working from the default contacts and
   says so via a status message instead of failing silently.
-- **Contact detail modal** — shows the contact's name, email, phone, address
-  and birthday, with Edit and Remove actions and an Add Contact action in
-  the header. Add Contact appends the current form values to the list (and
+- **Contact detail modal** — shows the contact's name, email, phone,
+  address, birthday and notes, with Edit and Remove actions and an Add
+  Contact action in the header. Add Contact appends the current form values to the list (and
   persists them); an invalid phone or email value, or an empty name, is
   never persisted. When the list is empty, an Add Contact button beside
   the "No contacts yet" message opens the same modal, so an empty list can
@@ -34,8 +45,8 @@ React and Bootstrap styling.
   an inline error message wired to the input via `aria-invalid` /
   `aria-errormessage` and announced politely (`role="status"`).
 - **Edit protection** — clicking a contact card never clobbers a name,
-  phone, email, address or birthday value the user is typing, and an invalid
-  value is never persisted by a card click.
+  phone, email, address, birthday or notes value the user is typing, and an
+  invalid value is never persisted by a card click.
 
 ## Getting started
 
