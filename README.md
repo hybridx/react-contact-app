@@ -131,34 +131,62 @@ implementation PRs, reviews them and applies fixes, all from GitHub events.
 
 ### Per-repo configuration
 
-The fullsend configuration lives in [`.fullsend/config.yaml`](.fullsend/config.yaml)
-and defines:
+The fullsend configuration is split across two files, installed and
+managed by `fullsend repos install` from the fleet manifest in
+[`hybridx/fullsend-fleet`](https://github.com/hybridx/fullsend-fleet):
 
-- **Tracker** — `tracker.github.allowed_targets`, the GitHub repositories
-  and organizations where agents may create issues beyond this repository.
-  It does not restrict where the automation itself runs: agents can always
-  create issues in the repository they run in, and the allow-list only
-  extends issue creation to the listed targets.
-- **Runtime** — the agent runtime (`pi`).
-- **Roles** — the enabled agent roles: `triage`, `coder`, `review`, `fix`,
-  `retro` and `prioritize`.
-- **Agents** — the model assignment for each role. The `review` agent also
-  maps each review persona (correctness, security, style-conventions, …) to a
-  model.
-- **Allowed remote resources** — remote origins the agents may fetch from.
-- **Inference gateway** — the endpoint the agents call for model inference,
-  its authentication mode (`api-key`) and the served models.
+- [`.fullsend/config.yaml`](.fullsend/config.yaml) — the per-repo overlay.
+  It is machine-managed: the file's own header warns "Do not edit this
+  file directly; changes will be overwritten", so changes belong in the
+  fleet manifest, not in this file. It holds only this repository's
+  overrides — here, the `runtime` (`pi`) and remapped models for the
+  `code` and `fix` agents.
+- [`.fullsend/config.base.yaml`](.fullsend/config.base.yaml) — the shared
+  fleet preset, layered under every fleet repo's overlay. It defines:
 
-A minimal example (see the checked-in file for the full setup):
+  - **Tracker** — `tracker.github.allowed_targets`, the GitHub
+    repositories and organizations where agents may create issues beyond
+    this repository. It does not restrict where the automation itself
+    runs: agents can always create issues in the repository they run in,
+    and the allow-list only extends issue creation to the listed
+    targets.
+  - **Runtime** — the agent runtime (`pi`).
+  - **Roles** — the enabled agent roles: `triage`, `coder`, `review`,
+    `fix`, `retro` and `prioritize`.
+  - **Agents** — the model assignment for each role. The `review` agent
+    also maps each review persona (correctness, security,
+    style-conventions, …) to a model.
+  - **Allowed remote resources** — remote origins the agents may fetch
+    from.
+  - **Inference gateway** — the endpoint the agents call for model
+    inference, its authentication mode (`api-key`) and the served
+    models.
+
+Settings resolve per field, first match wins, in this order: the repo
+overlay (`.fullsend/config.yaml`), then the shared preset
+(`.fullsend/config.base.yaml`), then fullsend's compiled-in defaults.
+
+An excerpt of the two checked-in files:
 
 ```yaml
+# .fullsend/config.yaml — managed overlay (do not edit; changes are
+# overwritten by the next `fullsend repos install`)
+runtime: pi
+agents:
+    - name: code
+      model: <model-id>
+    - name: fix
+      model: <model-id>
+```
+
+```yaml
+# .fullsend/config.base.yaml — shared fleet preset
 version: "1"
 tracker:
     github:
         allowed_targets:
             repos:
                 - <owner>/<repo>
-runtime: pi
 roles:
     - triage
     - coder
