@@ -1,28 +1,36 @@
 name: hybridX push process
-on: 
+on:
   push:
-    branches: 
+    branches:
+      - 'develop'
+  pull_request:
+    branches:
       - 'develop'
 jobs:
   build:
     runs-on: [ubuntu-latest]
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '12.x'
-      - name: Setup node
+          node-version: '20'
+          cache: 'npm'
+      - name: Install
         run: npm ci
-        env: 
+        env:
           CI: true
-          name: Test
-          run: npm test
+      - name: Test
+        run: npm test -- --watchAll=false
+        env:
+          CI: true
       - name: Build
         run: npm run build
+        env:
+          CI: true
       - name: Deploy
-        if: success()
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         uses: JamesIves/github-pages-deploy-action@releases/v3
-        with: 
+        with:
           ACCESS_TOKEN: ${{ secrets.GH_PAT }}
           BRANCH: master
           FOLDER: build

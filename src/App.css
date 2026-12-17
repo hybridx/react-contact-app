@@ -15,6 +15,7 @@ body {
 }
 
 .contact__card {
+  position: relative;
   display: flex;
   height: 180px;
   width: 200px;
@@ -30,13 +31,37 @@ body {
   font-weight: 700;
   font-size: 4rem;
   transition: all 320ms ease-in-out;
-  /* Native <button> reset: the card look comes entirely from the
-     neomorphic shadows and typography above. */
+  /* The card is a role="button" container whose look comes entirely
+     from the neomorphic shadows and typography above; the button
+     reset below keeps it stable in both box models. */
   border: none;
   background: transparent;
   padding: 0;
   font-family: inherit;
   cursor: pointer;
+}
+
+/* The favorite star sits in the card's top-right corner as a
+   separate button, so no interactive element is nested inside the
+   card's role="button" container. The inactive star is muted; the
+   active one shares the card's accent color. */
+.contact__star {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  border: none;
+  background: transparent;
+  padding: 0.25rem;
+  color: #a3b1c6;
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: color 320ms ease-in-out;
+}
+
+.contact__star--active,
+.contact__star:hover,
+.contact__star:focus {
+  color: #FFBB05;
 }
 
 .contact__card:hover {

@@ -11,6 +11,17 @@ React and Bootstrap styling.
 - **Contact search** — the search box above the grid filters the contact
   cards by name as you type, matching case-insensitively: searching for
   "john" finds "John Doe".
+- **Contact favorites** — every card carries a star toggle. Favorited
+  contacts lead the grid (under an active search too), the order within
+  each group is kept, and the starred state persists in `localStorage`.
+  The star is a separate button with `aria-pressed`, so no interactive
+  element is nested inside the card.
+- **Contact notes** — a free-text notes field per contact, shown in the
+  detail modal and persisted with the contact like the other fields.
+- **Data migration** — contacts saved before the notes and favorite
+  fields existed are loaded with the missing fields backfilled to their
+  defaults (`favorite: false`, `notes: ""`), so older data keeps working
+  without errors.
 - **Persistent contact list** — the contact list is stored in the browser's
   `localStorage` (key `react-contact-app.contacts`) and restored on the next
   visit, so contacts survive a page refresh; added and removed contacts are
@@ -18,13 +29,13 @@ React and Bootstrap styling.
   data never leaves the browser. When storage is unavailable or the saved
   list is unreadable, the app keeps working from the default contacts and
   says so via a status message instead of failing silently.
-- **Contact detail modal** — shows the contact's name, email, phone, address
-  and birthday, with Edit and Remove actions and an Add Contact action in
-  the header. Add Contact appends the current form values to the list (and
-  persists them); an invalid phone or email value, or an empty name, is
-  never persisted. When the list is empty, an Add Contact button beside
-  the "No contacts yet" message opens the same modal, so an empty list can
-  grow again.
+- **Contact detail modal** — shows the contact's name, email, phone,
+  address, birthday and notes, with Edit and Remove actions and an Add
+  Contact action in the header. Add Contact appends the current form
+  values to the list (and persists them); an invalid phone or email
+  value, or an empty name, is never persisted. When the list is empty,
+  an Add Contact button beside the "No contacts yet" message opens the
+  same modal, so an empty list can grow again.
 - **Phone validation** — a phone number may contain digits, spaces and the
   separators `+ - ( )`, and is otherwise rejected. The field is optional: an
   empty value is valid.
@@ -34,8 +45,8 @@ React and Bootstrap styling.
   an inline error message wired to the input via `aria-invalid` /
   `aria-errormessage` and announced politely (`role="status"`).
 - **Edit protection** — clicking a contact card never clobbers a name,
-  phone, email, address or birthday value the user is typing, and an invalid
-  value is never persisted by a card click.
+  phone, email, address, birthday or notes value the user is typing, and an
+  invalid value is never persisted by a card click.
 
 ## Getting started
 
@@ -120,34 +131,62 @@ implementation PRs, reviews them and applies fixes, all from GitHub events.
 
 ### Per-repo configuration
 
-The fullsend configuration lives in [`.fullsend/config.yaml`](.fullsend/config.yaml)
-and defines:
+The fullsend configuration is split across two files, installed and
+managed by `fullsend repos install` from the fleet manifest in
+[`hybridx/fullsend-fleet`](https://github.com/hybridx/fullsend-fleet):
 
-- **Tracker** — `tracker.github.allowed_targets`, the GitHub repositories
-  and organizations where agents may create issues beyond this repository.
-  It does not restrict where the automation itself runs: agents can always
-  create issues in the repository they run in, and the allow-list only
-  extends issue creation to the listed targets.
-- **Runtime** — the agent runtime (`pi`).
-- **Roles** — the enabled agent roles: `triage`, `coder`, `review`, `fix`,
-  `retro` and `prioritize`.
-- **Agents** — the model assignment for each role. The `review` agent also
-  maps each review persona (correctness, security, style-conventions, …) to a
-  model.
-- **Allowed remote resources** — remote origins the agents may fetch from.
-- **Inference gateway** — the endpoint the agents call for model inference,
-  its authentication mode (`api-key`) and the served models.
+- [`.fullsend/config.yaml`](.fullsend/config.yaml) — the per-repo overlay.
+  It is machine-managed: the file's own header warns "Do not edit this
+  file directly; changes will be overwritten", so changes belong in the
+  fleet manifest, not in this file. It holds only this repository's
+  overrides — here, the `runtime` (`pi`) and remapped models for the
+  `code` and `fix` agents.
+- [`.fullsend/config.base.yaml`](.fullsend/config.base.yaml) — the shared
+  fleet preset, layered under every fleet repo's overlay. It defines:
 
-A minimal example (see the checked-in file for the full setup):
+  - **Tracker** — `tracker.github.allowed_targets`, the GitHub
+    repositories and organizations where agents may create issues beyond
+    this repository. It does not restrict where the automation itself
+    runs: agents can always create issues in the repository they run in,
+    and the allow-list only extends issue creation to the listed
+    targets.
+  - **Runtime** — the agent runtime (`pi`).
+  - **Roles** — the enabled agent roles: `triage`, `coder`, `review`,
+    `fix`, `retro` and `prioritize`.
+  - **Agents** — the model assignment for each role. The `review` agent
+    also maps each review persona (correctness, security,
+    style-conventions, …) to a model.
+  - **Allowed remote resources** — remote origins the agents may fetch
+    from.
+  - **Inference gateway** — the endpoint the agents call for model
+    inference, its authentication mode (`api-key`) and the served
+    models.
+
+Settings resolve per field, first match wins, in this order: the repo
+overlay (`.fullsend/config.yaml`), then the shared preset
+(`.fullsend/config.base.yaml`), then fullsend's compiled-in defaults.
+
+An excerpt of the two checked-in files:
 
 ```yaml
+# .fullsend/config.yaml — managed overlay (do not edit; changes are
+# overwritten by the next `fullsend repos install`)
+runtime: pi
+agents:
+    - name: code
+      model: <model-id>
+    - name: fix
+      model: <model-id>
+```
+
+```yaml
+# .fullsend/config.base.yaml — shared fleet preset
 version: "1"
 tracker:
     github:
         allowed_targets:
             repos:
                 - <owner>/<repo>
-runtime: pi
 roles:
     - triage
     - coder
