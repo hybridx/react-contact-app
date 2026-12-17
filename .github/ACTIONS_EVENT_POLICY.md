@@ -11,7 +11,7 @@ added to the event policy allowlist.
 | Workflow | Trigger(s) | Category | Action |
 | --- | --- | --- | --- |
 | `.github/workflows/fullsend.yaml` | `issues`, `issue_comment`, `pull_request_target`, `pull_request_review` | C — metadata-only | Keep; allowlist (see below) |
-| `.github/workflows/nodejs.yml` | `push` (develop) | n/a — no `pull_request_target` | None |
+| `.github/workflows/nodejs.yml` | `push` (develop), `pull_request` (develop) | n/a — no `pull_request_target` | None |
 | `.github/workflows/prioritize.yml` | `workflow_dispatch` | n/a — no `pull_request_target` | None |
 
 No Category A (unprivileged build/test) or Category B (privileged build of
