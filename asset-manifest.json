@@ -1,13 +1,13 @@
 {
   "files": {
-    "main.css": "/react-contact-app/static/css/main.5a342e2c.css",
-    "main.js": "/react-contact-app/static/js/main.74efa9c7.js",
+    "main.css": "/react-contact-app/static/css/main.9ac6a720.css",
+    "main.js": "/react-contact-app/static/js/main.dca63dec.js",
     "index.html": "/react-contact-app/index.html",
-    "main.5a342e2c.css.map": "/react-contact-app/static/css/main.5a342e2c.css.map",
-    "main.74efa9c7.js.map": "/react-contact-app/static/js/main.74efa9c7.js.map"
+    "main.9ac6a720.css.map": "/react-contact-app/static/css/main.9ac6a720.css.map",
+    "main.dca63dec.js.map": "/react-contact-app/static/js/main.dca63dec.js.map"
   },
   "entrypoints": [
-    "static/css/main.5a342e2c.css",
-    "static/js/main.74efa9c7.js"
+    "static/css/main.9ac6a720.css",
+    "static/js/main.dca63dec.js"
   ]
 }
