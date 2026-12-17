@@ -116,11 +116,11 @@ feature.
 
 ## Deployment
 
-Pushes to the `develop` branch run the CI workflow in
-`.github/workflows/nodejs.yml`, which installs dependencies, builds the app
-and deploys the `build` folder to GitHub Pages. The workflow does not yet
-run the tests — its intended Test step is malformed (see #29) — so run the
-suite locally before pushing.
+Pushes and pull requests to the `develop` branch run the CI workflow in
+`.github/workflows/nodejs.yml`, which installs dependencies with `npm ci`,
+runs the test suite (`npm test -- --watchAll=false`) and builds the app.
+The GitHub Pages deployment of the `build` folder runs only on pushes to
+`develop`.
 
 ## Fullsend configuration for GitHub
 
